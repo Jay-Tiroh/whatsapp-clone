@@ -55,6 +55,7 @@ export type MediaUploadParams = {
   onMediaCreated?: (mediaId: string) => void;
   onUploaded?: () => void; // bytes are on Cloudinary
   onProgress?: (fraction: number) => void;
+  onStage?: (stage: "authorization" | "transfer" | "completion") => void;
 };
 
 export type MediaUploadDeps = {
@@ -105,6 +106,7 @@ export async function runMediaUpload(
     if (p.stage === "new" || !mediaId) {
       let created: Awaited<ReturnType<MediaUploadDeps["createUpload"]>>;
       try {
+        p.onStage?.("authorization");
         created = await deps.createUpload({
           clientUploadId: p.clientUploadId,
           purpose: p.purpose,
@@ -133,6 +135,7 @@ export async function runMediaUpload(
       }
 
       if (upload) {
+        p.onStage?.("transfer");
         const result = await deps.uploadBytes({
           url: upload.url,
           fileUri: p.fileUri,
@@ -164,6 +167,7 @@ export async function runMediaUpload(
 
     // Finalize with the backend, polling while it verifies with Cloudinary.
     check();
+    p.onStage?.("completion");
     let asset = await deps.completeUpload(mediaId as string);
     check();
     for (

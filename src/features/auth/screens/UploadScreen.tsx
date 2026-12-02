@@ -2,6 +2,7 @@ import UploadBgDark from "@/assets/images/upload-bg-dark.svg";
 import UploadBg from "@/assets/images/upload-bg.svg";
 import UploadIcon from "@/assets/images/upload-icon.svg";
 import UploadRect from "@/assets/images/upload-rect.svg";
+import { once, track } from "@/core/analytics";
 import { getSessionGeneration } from "@/core/lib/sessionGeneration";
 import { useAuthStore } from "@/features/auth";
 import { useUpload } from "@/features/media/hooks/useUpload";
@@ -32,6 +33,13 @@ export default function UploadScreen() {
   const handleBack = () => router.back();
   const user = useAuthStore((s) => s.user);
   const updateUser = useAuthStore((s) => s.updateUser);
+
+  useEffect(() => {
+    const uid = useAuthStore.getState().user?.id;
+    if (uid && once(`onboarding_started:${uid}`)) {
+      track("onboarding_started", {}, { userId: uid });
+    }
+  }, []);
 
   const [modalVisible, setModalVisible] = useState(false);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
@@ -78,6 +86,9 @@ export default function UploadScreen() {
         avatarUrl: profile.avatarUrl,
         profileComplete: profile.profileComplete,
       });
+      if (profile.profileComplete && once(`onboarding_completed:${user?.id}`)) {
+        track("onboarding_completed", {}, { userId: user?.id ?? null });
+      }
     } catch (err) {
       if (!isMountedRef.current || generation !== getSessionGeneration())
         return;

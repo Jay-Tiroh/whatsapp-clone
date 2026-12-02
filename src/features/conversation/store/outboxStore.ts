@@ -29,27 +29,41 @@ export type OutboxAttachment = {
 };
 
 export type OutboxStatus = "pending" | "failed" | "conflict";
+
+/** Per-logical-send analytics bookkeeping, persisted with resumable work. */
+export type SendAnalyticsState = {
+  attempted: boolean;
+  confirmed: boolean;
+  failed: boolean;
+  recovered: boolean;
+};
+
 export type OutboxEntry = {
   clientMessageId: string;
   conversationId: string;
   ownerId: string;
+  conversationType?: "direct" | "group";
   text: string; // may be "" for an image-only message
   attachments: OutboxAttachment[];
   createdAt: string;
   status: OutboxStatus;
   attempts: number;
   lastError?: string;
+  analytics: SendAnalyticsState;
 };
 
 type State = { entries: Record<string, OutboxEntry> };
 
 type Actions = {
-  enqueue: (entry: Omit<OutboxEntry, "status" | "attempts">) => void;
+  enqueue: (
+    entry: Omit<OutboxEntry, "status" | "attempts" | "analytics">,
+  ) => void;
   markPending: (id: string) => void;
   markFailed: (id: string, error?: string) => void;
   markConflict: (id: string, error: string) => void;
   remove: (id: string) => void;
   reset: () => void;
+  patchAnalytics: (id: string, patch: Partial<SendAnalyticsState>) => void;
   patchAttachment: (
     id: string,
     clientUploadId: string,
@@ -76,6 +90,12 @@ export const useOutboxStore = create<State & Actions>()(
               ...entry,
               status: "pending",
               attempts: 0,
+              analytics: {
+                attempted: false,
+                confirmed: false,
+                failed: false,
+                recovered: false,
+              },
             },
           },
         })),
@@ -122,6 +142,17 @@ export const useOutboxStore = create<State & Actions>()(
           const { [id]: _removed, ...rest } = s.entries;
           return { entries: rest };
         }),
+      patchAnalytics: (id, patch) =>
+        set((s) => {
+          const e = s.entries[id];
+          if (!e) return s;
+          return {
+            entries: {
+              ...s.entries,
+              [id]: { ...e, analytics: { ...e.analytics, ...patch } },
+            },
+          };
+        }),
       patchAttachment: (id, clientUploadId, patch) =>
         set((s) => {
           const e = s.entries[id];
@@ -165,7 +196,7 @@ export const useOutboxStore = create<State & Actions>()(
     }),
     {
       name: "message-outbox",
-      version: 2,
+      version: 3,
       migrate: (persisted, version) => {
         if (version < 2) {
           const old =
@@ -191,7 +222,16 @@ export const useOutboxStore = create<State & Actions>()(
         const entries = Object.fromEntries(
           Object.entries(saved).map(([id, e]) => [
             id,
-            e.status === "pending" ? { ...e, status: "failed" as const } : e,
+            {
+              ...e,
+              status: e.status === "pending" ? ("failed" as const) : e.status,
+              analytics: e.analytics ?? {
+                attempted: false,
+                confirmed: false,
+                failed: false,
+                recovered: false,
+              },
+            },
           ]),
         );
         return { ...current, entries };

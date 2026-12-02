@@ -1,3 +1,4 @@
+import { track } from "@/core/analytics";
 import { shouldRequestCameraPermission } from "@/shared/utils/cameraPermission";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { CameraType, CameraView, useCameraPermissions } from "expo-camera";
@@ -27,7 +28,18 @@ export default function CameraCapture({
 
   useEffect(() => {
     if (shouldRequestCameraPermission(visible, permission)) {
-      void requestPermission();
+      void requestPermission()
+        .then((result) => {
+          track("permission_result", {
+            permission_type: "camera",
+            result: result.granted
+              ? "granted"
+              : result.canAskAgain
+                ? "denied"
+                : "blocked",
+          });
+        })
+        .catch(() => {});
     }
   }, [visible, permission, requestPermission]);
 

@@ -10,6 +10,7 @@ import { EaseView } from "react-native-ease/uniwind";
 
 import EmojiPicker from "rn-emoji-keyboard";
 
+import { track } from "@/core/analytics";
 import { useDraftStore } from "@/features/conversation/store/draftStore";
 import type { PickedImage } from "@/features/media/utils/localMedia";
 import UploadModal from "@/shared/components/UploadModal";
@@ -58,6 +59,11 @@ export default function MessageInputBar({
     uri: string,
     meta?: { width?: number; height?: number },
   ) => {
+    track("attachment_selected", {
+      message_type: "image",
+      entry_point: "composer",
+      attachment_count: 1,
+    });
     try {
       await onSendImage?.({ uri, ...meta });
     } catch (error) {

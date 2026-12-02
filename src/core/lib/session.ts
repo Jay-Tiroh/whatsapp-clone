@@ -1,3 +1,4 @@
+import { resetIdentity } from "@/core/analytics";
 import { clientStoragePersister } from "@/core/lib/persister";
 import { queryClient } from "@/core/lib/queryClient";
 import { bumpSessionGeneration } from "@/core/lib/sessionGeneration";
@@ -20,4 +21,8 @@ export function teardownSession() {
   clientStoragePersister.removeClient(); // persisted cache (includes contact matches)
 
   useAuthStore.getState().clearSession(); // flips isAuthenticated, resets feature stores
+
+  // Drop the analytics identity last: queued events keep the user_id they were
+  // captured with, so account A's events are never relabelled as B.
+  resetIdentity();
 }

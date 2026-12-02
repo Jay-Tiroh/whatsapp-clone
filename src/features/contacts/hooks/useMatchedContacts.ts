@@ -1,9 +1,10 @@
 // features/contacts/hooks/useMatchedContacts.ts
+import { once, track } from "@/core/analytics";
 import { useAccountId } from "@/core/lib/queryKeys";
 import { logger } from "@/shared/utils/logger";
 import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { discoveryApi } from "../api/discovery.api";
 import type { ContactMatch } from "../types/discovery.types";
 import { useDeviceContacts } from "./useDeviceContacts";
@@ -26,6 +27,9 @@ function chunk<T>(arr: T[], size: number): T[][] {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const countBucket = (n: number) =>
+  n === 0 ? "0" : n <= 5 ? "1-5" : n <= 20 ? "6-20" : "21+";
 
 function getRetryAfterMs(err: unknown): number | null {
   if (isAxiosError(err) && err.response?.status === 429) {
@@ -105,6 +109,21 @@ export function useMatchedContacts() {
     gcTime: 1000 * 60 * 30,
     retry: false, // retries are handled per batch above
   });
+
+  useEffect(() => {
+    if (!query.data) return;
+    if (!once(`contact_discovery:${contactsKey}:${accountId}`)) return;
+    const matched = query.data.matches.length;
+    const unmatched = Math.max(0, phoneNumbers.length - matched);
+    track(
+      "contact_discovery_completed",
+      {
+        matched_count_bucket: countBucket(matched),
+        unmatched_count_bucket: countBucket(unmatched),
+      },
+      { userId: accountId },
+    );
+  }, [query.data, contactsKey, accountId, phoneNumbers.length]);
 
   return {
     matches: query.data?.matches ?? [],

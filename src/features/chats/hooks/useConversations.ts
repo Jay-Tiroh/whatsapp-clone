@@ -1,4 +1,5 @@
 import { useAccountId } from "@/core/lib/queryKeys";
+import { track } from "@/core/analytics";
 import {
   assertSessionCurrent,
   getSessionGeneration,
@@ -30,21 +31,35 @@ import {
 
 export const useCreateDirectConversation = () => {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
   return useMutation({
     mutationFn: (payload: CreateDirectConversationDto) =>
       conversationApi.createDirect(payload),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["conversations", "list"] }),
+    onSuccess: () => {
+      track(
+        "conversation_creation_confirmed",
+        { conversation_type: "direct" },
+        { userId: accountId },
+      );
+      queryClient.invalidateQueries({ queryKey: ["conversations", "list"] });
+    },
   });
 };
 
 export const useCreateGroupConversation = () => {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
   return useMutation({
     mutationFn: (payload: CreateGroupConversationDto) =>
       conversationApi.createGroup(payload),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["conversations", "list"] }),
+    onSuccess: () => {
+      track(
+        "conversation_creation_confirmed",
+        { conversation_type: "group" },
+        { userId: accountId },
+      );
+      queryClient.invalidateQueries({ queryKey: ["conversations", "list"] });
+    },
   });
 };
 
@@ -151,6 +166,7 @@ export const useClearGroupAvatar = () => {
 };
 
 export const useAddGroupMembers = () => {
+  const accountId = useAccountId();
   return useMutation({
     mutationFn: ({
       conversationId,
@@ -159,6 +175,9 @@ export const useAddGroupMembers = () => {
       conversationId: string;
       payload: AddGroupMembersDto;
     }) => conversationApi.addGroupMembers(conversationId, payload),
+    onSuccess: () => {
+      track("group_member_added", { entry_point: "group_profile" }, { userId: accountId });
+    },
   });
 };
 
@@ -203,10 +222,12 @@ export const useTransferGroupOwnership = () => {
 
 export const useLeaveGroup = () => {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
   return useMutation({
     mutationFn: (conversationId: string) =>
       conversationApi.leaveGroup(conversationId),
     onSuccess: () => {
+      track("group_left", { entry_point: "group_profile" }, { userId: accountId });
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },
   });
@@ -237,33 +258,57 @@ export const useUpdateConversationSettings = () => {
 
 function useConversationAction<TVars>(
   mutationFn: (vars: TVars) => Promise<unknown>,
+  meta?: { setting: string; value: boolean },
 ) {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
   return useMutation({
     mutationFn,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+    onSuccess: () => {
+      if (meta) {
+        track(
+          "conversation_setting_changed",
+          { setting: meta.setting, value: meta.value },
+          { userId: accountId },
+        );
+      }
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    },
   });
 }
 
 export const useArchiveConversation = () =>
-  useConversationAction((id: string) => conversationApi.archive(id));
+  useConversationAction((id: string) => conversationApi.archive(id), {
+    setting: "archive",
+    value: true,
+  });
 
 export const useUnarchiveConversation = () =>
-  useConversationAction((id: string) => conversationApi.unarchive(id));
+  useConversationAction((id: string) => conversationApi.unarchive(id), {
+    setting: "archive",
+    value: false,
+  });
 
 export const useFavoriteConversation = () =>
-  useConversationAction((id: string) => conversationApi.favorite(id));
+  useConversationAction((id: string) => conversationApi.favorite(id), {
+    setting: "favourite",
+    value: true,
+  });
 
 export const useUnfavoriteConversation = () =>
-  useConversationAction((id: string) => conversationApi.unfavorite(id));
+  useConversationAction((id: string) => conversationApi.unfavorite(id), {
+    setting: "favourite",
+    value: false,
+  });
 
 function useOptimisticSetting<TVars>(
   mutationFn: (vars: TVars) => Promise<unknown>,
   getId: (vars: TVars) => string,
   patch: Partial<ConversationSettings>,
+  meta: { setting: string; value: boolean },
 ) {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
 
   return useMutation({
     mutationFn,
@@ -290,6 +335,13 @@ function useOptimisticSetting<TVars>(
 
       return { id, patch, previousSettings, generation };
     },
+    onSuccess: () => {
+      track(
+        "conversation_setting_changed",
+        { setting: meta.setting, value: meta.value },
+        { userId: accountId },
+      );
+    },
     onError: (_err, _vars, ctx) => {
       if (!ctx || ctx.generation !== getSessionGeneration()) return;
       if (!ctx.previousSettings) return;
@@ -315,6 +367,7 @@ export const usePinConversation = () =>
     (id: string) => conversationApi.pin(id),
     (id) => id,
     { pinned: true },
+    { setting: "pin", value: true },
   );
 
 export const useUnpinConversation = () =>
@@ -322,6 +375,7 @@ export const useUnpinConversation = () =>
     (id: string) => conversationApi.unpin(id),
     (id) => id,
     { pinned: false },
+    { setting: "pin", value: false },
   );
 type MuteVars = { conversationId: string; payload: MuteConversationDto };
 
@@ -331,6 +385,7 @@ export const useMuteConversation = () =>
       conversationApi.mute(conversationId, payload),
     (v) => v.conversationId,
     { muted: true },
+    { setting: "mute", value: true },
   );
 
 export const useUnmuteConversation = () =>
@@ -338,6 +393,7 @@ export const useUnmuteConversation = () =>
     (id: string) => conversationApi.unmute(id),
     (id) => id,
     { muted: false },
+    { setting: "mute", value: false },
   );
 
 export const useClearConversationMessages = () => {

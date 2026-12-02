@@ -1,3 +1,4 @@
+import { useAnalyticsBootstrap } from "@/core/analytics/useAnalyticsBootstrap";
 import { useAppLockGate } from "@/core/hooks/useAppLockGate";
 import { useAppReady } from "@/core/hooks/useAppReady";
 import { useSocket } from "@/core/hooks/useSocket";
@@ -18,6 +19,7 @@ SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   const { isReady, initialDestination } = useAppReady();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const userId = useAuthStore((s) => s.user?.id);
   const isProfileComplete = useAuthStore(
     (s) => s.user?.profileComplete === true,
   );
@@ -29,6 +31,11 @@ export default function RootLayout() {
   useAppLockGate();
   // The session owns the socket: restored sessions connect before any chat opens.
   useSocket();
+  useAnalyticsBootstrap({
+    ready: isReady,
+    destination: initialDestination,
+    userId,
+  });
   const isLocked = usePinStore((s) => s.isLocked);
   const hasSetupPin = usePinStore((s) => s.hasSetupPin);
   useEffect(() => {

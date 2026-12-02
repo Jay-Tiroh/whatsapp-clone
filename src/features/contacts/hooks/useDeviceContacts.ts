@@ -1,3 +1,4 @@
+import { track } from "@/core/analytics";
 import { logger } from "@/shared/utils/logger";
 import { toE164 } from "@/shared/utils/toE164";
 import { Contact, ContactField, requestPermissionsAsync } from "expo-contacts";
@@ -15,12 +16,21 @@ export function useDeviceContacts() {
   useEffect(() => {
     const task = InteractionManager.runAfterInteractions(async () => {
       setStatus("loading");
-      const { status: permStatus } = await requestPermissionsAsync();
+      const { status: permStatus, canAskAgain } =
+        await requestPermissionsAsync();
 
       if (permStatus !== "granted") {
+        track("permission_result", {
+          permission_type: "contacts",
+          result: canAskAgain ? "denied" : "blocked",
+        });
         setStatus("denied");
         return;
       }
+      track("permission_result", {
+        permission_type: "contacts",
+        result: "granted",
+      });
 
       const FIELDS = [ContactField.FULL_NAME, ContactField.PHONES] as const;
       const PAGE_SIZE = 500;

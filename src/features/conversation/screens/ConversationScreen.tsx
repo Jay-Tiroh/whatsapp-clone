@@ -1,10 +1,13 @@
 import Bg from "@/assets/images/bg.svg";
+import { track } from "@/core/analytics";
+import { useAuthStore } from "@/features/auth";
 import { useConversationScreenLogic } from "@/features/conversation/hooks/useConversationScreenLogic";
 import ChatLayoutWrapper from "@/shared/components/ChatLayoutWrapper";
 import ThemedButton from "@/shared/components/ThemedButton";
 import ThemedText from "@/shared/components/ThemedText";
 import { getErrorMessage } from "@/shared/utils/errors";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
 
@@ -19,6 +22,9 @@ export default function ConversationScreen() {
     conversationId: string;
   }>();
   const router = useRouter();
+  const isFocused = useIsFocused();
+  const currentUserId = useAuthStore((s) => s.user?.id);
+  const openedRef = useRef<string | null>(null);
 
   const {
     conversation,
@@ -47,6 +53,22 @@ export default function ConversationScreen() {
     if (router.canGoBack()) router.back();
     else router.replace("/chats");
   };
+
+  // A resolved conversation visible in the foreground is one visit; returning
+  // after blur is a new visit.
+  useEffect(() => {
+    if (!isFocused) {
+      openedRef.current = null;
+      return;
+    }
+    if (!conversation || openedRef.current === conversation.id) return;
+    openedRef.current = conversation.id;
+    track(
+      "conversation_opened",
+      { conversation_type: conversation.type },
+      { userId: currentUserId },
+    );
+  }, [isFocused, conversation, currentUserId]);
 
   // Do not let a loading/forbidden/missing conversation masquerade as a chat:
   // surface a recoverable state before enabling room actions.

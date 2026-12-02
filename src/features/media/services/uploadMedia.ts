@@ -1,7 +1,10 @@
+import { isAxiosError } from "axios";
 import * as FileSystem from "expo-file-system/legacy";
 
+import { startTimer, stopTimer, track } from "@/core/analytics";
 import { getSessionGeneration } from "@/core/lib/sessionGeneration";
-import { isMediaUploadExpired } from "@/shared/utils/errors";
+import { useAuthStore } from "@/features/auth";
+import { getApiErrorCode, isMediaUploadExpired } from "@/shared/utils/errors";
 
 import { mediaApi } from "../api/media.api";
 import type {
@@ -95,33 +98,117 @@ const uploadBytes = async ({
   }
 };
 
+type MediaStage = "authorization" | "transfer" | "completion";
+
+function classifyUploadError(error: unknown): {
+  outcome: "rejected" | "unknown";
+  error_code: string;
+  retryable: boolean;
+} {
+  if (isAxiosError(error)) {
+    if (!error.response) {
+      return {
+        outcome: "unknown",
+        error_code:
+          error.code === "ECONNABORTED" ? "NETWORK_TIMEOUT" : "NETWORK_ERROR",
+        retryable: true,
+      };
+    }
+    const status = error.response.status;
+    const code = getApiErrorCode(error);
+    return {
+      outcome: status >= 500 ? "unknown" : "rejected",
+      error_code: code ?? `HTTP_${status}`,
+      retryable: status >= 500 || status === 429,
+    };
+  }
+  return { outcome: "unknown", error_code: "UNKNOWN", retryable: true };
+}
+
 export async function uploadMedia(p: Params): Promise<MediaAssetResponseDto> {
   const id = p.clientUploadId;
   cancelled.delete(id);
 
-  return runMediaUpload(
-    {
-      clientUploadId: id,
-      fileUri: p.fileUri,
-      contentType: p.contentType,
-      sizeBytes: p.sizeBytes,
-      purpose: p.purpose,
-      originalFilename: p.originalFilename,
-      stage: p.stage,
-      mediaId: p.mediaId,
-      sessionGeneration: p.sessionGeneration ?? getSessionGeneration(),
-      isCancelled: () => cancelled.has(id),
-      onMediaCreated: p.onMediaCreated,
-      onUploaded: p.onUploaded,
-      onProgress: p.onProgress,
-    },
-    {
-      createUpload: (payload) =>
-        mediaApi.createUpload(payload as CreateMediaUploadDto),
-      completeUpload: (mediaId) => mediaApi.completeUpload(mediaId),
-      uploadBytes: (args) => uploadBytes({ ...args, clientUploadId: id }),
-      isMediaUploadExpired,
-      getSessionGeneration,
-    },
-  ) as Promise<MediaAssetResponseDto>;
+  // Analytics is bound to the account that started the upload.
+  const ownerId = useAuthStore.getState().user?.id ?? null;
+  const entryPoint =
+    p.purpose === "profile_avatar"
+      ? "profile"
+      : p.purpose === "group_avatar"
+        ? "group"
+        : "chat";
+  let stage: MediaStage = "authorization";
+  const timerKey = `media:${id}`;
+
+  track(
+    "media_upload_started",
+    { operation_id: id, entry_point: entryPoint, stage: p.stage },
+    { userId: ownerId },
+  );
+  startTimer(timerKey);
+
+  try {
+    const asset = await runMediaUpload(
+      {
+        clientUploadId: id,
+        fileUri: p.fileUri,
+        contentType: p.contentType,
+        sizeBytes: p.sizeBytes,
+        purpose: p.purpose,
+        originalFilename: p.originalFilename,
+        stage: p.stage,
+        mediaId: p.mediaId,
+        sessionGeneration: p.sessionGeneration ?? getSessionGeneration(),
+        isCancelled: () => cancelled.has(id),
+        onMediaCreated: p.onMediaCreated,
+        onUploaded: p.onUploaded,
+        onProgress: p.onProgress,
+        onStage: (next) => {
+          stage = next;
+        },
+      },
+      {
+        createUpload: (payload) =>
+          mediaApi.createUpload(payload as CreateMediaUploadDto),
+        completeUpload: (mediaId) => mediaApi.completeUpload(mediaId),
+        uploadBytes: (args) => uploadBytes({ ...args, clientUploadId: id }),
+        isMediaUploadExpired,
+        getSessionGeneration,
+      },
+    );
+
+    track(
+      "media_upload_completed",
+      {
+        operation_id: id,
+        entry_point: entryPoint,
+        stage,
+        attachment_count: 1,
+        duration_ms: stopTimer(timerKey),
+        outcome: "confirmed",
+      },
+      { userId: ownerId },
+    );
+
+    return asset as MediaAssetResponseDto;
+  } catch (error) {
+    stopTimer(timerKey);
+    // A session/discard cancellation is not an upload failure.
+    if (!(error instanceof UploadCancelledError)) {
+      const classification = classifyUploadError(error);
+      track(
+        "media_upload_failed",
+        {
+          operation_id: id,
+          entry_point: entryPoint,
+          failure_stage: stage,
+          error_code: classification.error_code,
+          outcome: classification.outcome,
+          retryable: classification.retryable,
+        },
+        { userId: ownerId },
+      );
+    }
+    throw error;
+  }
 }

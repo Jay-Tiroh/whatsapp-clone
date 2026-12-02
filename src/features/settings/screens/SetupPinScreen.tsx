@@ -1,3 +1,4 @@
+import { track } from "@/core/analytics";
 import { usePinStore } from "@/core/store/pinStore";
 import Keypad from "@/shared/components/CustomKeypad";
 import PinInput from "@/shared/components/PinInput";
@@ -48,6 +49,10 @@ export default function SetupPinScreen() {
 
       if (newPin === firstPin) {
         setPin(newPin);
+        track("security_setting_changed", {
+          feature: "app_pin",
+          enabled: true,
+        });
         router.back();
       } else {
         setError("PINs don't match. Try again.");

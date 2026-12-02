@@ -1,3 +1,4 @@
+import { once, track } from "@/core/analytics";
 import { useAuthStore } from "@/features/auth";
 import AuthTemplate from "@/features/auth/components/Template";
 import {
@@ -10,7 +11,7 @@ import ThemedText from "@/shared/components/ThemedText";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { TextInput, View } from "react-native";
 import Toast from "react-native-toast-message";
@@ -23,7 +24,15 @@ export default function NameScreen() {
   const router = useRouter();
   const [isFocused, setIsFocused] = useState(false);
   const updateUser = useAuthStore((state) => state.updateUser);
+  const userId = useAuthStore((state) => state.user?.id);
   const updateProfile = useUpdateProfile();
+
+  useEffect(() => {
+    if (!userId) return;
+    if (once(`onboarding_started:${userId}`)) {
+      track("onboarding_started", {}, { userId });
+    }
+  }, [userId]);
 
   const {
     control,

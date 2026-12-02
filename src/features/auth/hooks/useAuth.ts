@@ -1,6 +1,8 @@
+import { track } from "@/core/analytics";
 import { teardownSession } from "@/core/lib/session";
 import { getSessionGeneration } from "@/core/lib/sessionGeneration";
 import { tokenStorage } from "@/core/lib/tokenStorage";
+import { useAuthStore } from "@/features/auth/store/authStore";
 import { showSuccessToast, showWarningToast } from "@/shared/hooks/showToast";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -49,6 +51,11 @@ export function useLogout() {
     mutationFn: async () => {
       const refreshToken = tokenStorage.getRefreshToken();
       const accessToken = tokenStorage.getAccessToken();
+      // Capture ownership before teardown resets the analytics identity.
+      const userId = useAuthStore.getState().user?.id ?? null;
+
+      // Track the local sign-out first: on success the identity is reset.
+      track("logout_completed", {}, { userId });
 
       // Clear the local session at the very start: the UI must never wait on
       // the network to finish logging out.

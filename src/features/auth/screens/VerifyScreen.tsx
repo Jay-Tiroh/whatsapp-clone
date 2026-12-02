@@ -1,3 +1,4 @@
+import { track } from "@/core/analytics";
 import AuthTemplate from "@/features/auth/components/Template";
 import { useResendOtp, useVerifyOtp } from "@/features/auth/hooks/useAuth";
 import { useAuthStore } from "@/features/auth/store/authStore";
@@ -127,10 +128,24 @@ const VerifyScreen = () => {
       { challengeId, code: values.code },
       {
         onSuccess: (data) => {
+          // The contract exposes no "new account" flag, so signup_completed is
+          // intentionally omitted; login_completed covers the session.
+          track("login_completed", {}, { userId: data.user.id });
           setSession(data);
           router.navigate(getAuthDestination(true, data.user) as Href);
         },
         onError: (error) => {
+          const status =
+            error instanceof AxiosError ? error.response?.status : undefined;
+          const reason =
+            status === 400 || status === 401
+              ? "invalid_or_expired"
+              : status === 429
+                ? "rate_limited"
+                : error instanceof AxiosError && !error.response
+                  ? "network"
+                  : "unknown";
+          track("otp_verification_failed", { reason });
           if (error instanceof AxiosError) {
             logger.error("status:", error.response?.status);
             logger.error("data:", error.response?.data);

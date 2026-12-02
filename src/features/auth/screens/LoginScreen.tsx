@@ -1,3 +1,4 @@
+import { track } from "@/core/analytics";
 import AuthTemplate from "@/features/auth/components/Template";
 import { useRequestOtp } from "@/features/auth/hooks/useAuth";
 import {
@@ -40,6 +41,7 @@ const LoginScreen = () => {
       { phoneNumber: e164 },
       {
         onSuccess: (response) => {
+          track("otp_requested", {});
           router.navigate({
             pathname: "/(auth)/verify",
             params: {

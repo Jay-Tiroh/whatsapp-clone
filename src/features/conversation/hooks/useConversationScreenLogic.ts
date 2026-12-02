@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { once, track } from "@/core/analytics";
+import { trackSendConfirmed } from "@/features/conversation/utils/sendAnalytics";
+import { getErrorMessage } from "@/shared/utils/errors";
+
 import { useIsUserOnline } from "@/core/store/presenceStore";
 import { useAuthStore } from "@/features/auth";
 import { useGetConversationById } from "@/features/chats/hooks/useConversations";
@@ -34,6 +38,10 @@ export function useConversationScreenLogic(conversationId: string) {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isError,
+    error,
+    isFetchNextPageError,
+    isRefetchError,
   } = useGetMessages(conversationId);
 
   const {
@@ -66,6 +74,14 @@ export function useConversationScreenLogic(conversationId: string) {
   const handleReceiptDelivered = useCallback(
     (receipt: ReceiptPayload) => {
       if (receipt.userId === currentUserId) return;
+      const key = `delivery:${receipt.conversationId}:${receipt.throughMessageId}`;
+      if (once(key)) {
+        track(
+          "message_delivery_observed",
+          { receipt_scope: "one_recipient" },
+          { userId: currentUserId },
+        );
+      }
       setOtherUserReceipt((prev) =>
         !prev || receipt.version > prev.version ? receipt : prev,
       );
@@ -76,6 +92,14 @@ export function useConversationScreenLogic(conversationId: string) {
   const handleReceiptRead = useCallback(
     (receipt: ReceiptPayload) => {
       if (receipt.userId === currentUserId) return;
+      const key = `read:${receipt.conversationId}:${receipt.throughMessageId}`;
+      if (once(key)) {
+        track(
+          "message_read_observed",
+          { receipt_scope: "one_recipient" },
+          { userId: currentUserId },
+        );
+      }
       setOtherUserReceipt((prev) =>
         !prev || receipt.version >= prev.version ? receipt : prev,
       );
@@ -104,7 +128,22 @@ export function useConversationScreenLogic(conversationId: string) {
       // Removing the outbox entry here is safe; upsertLive dedupes by id and
       // clientMessageId, so the later HTTP response cannot add a second bubble.
       if (message.senderId === currentUserId) {
-        useOutboxStore.getState().remove(message.clientMessageId);
+        const entry =
+          useOutboxStore.getState().entries[message.clientMessageId];
+        if (entry) {
+          trackSendConfirmed({
+            clientMessageId: entry.clientMessageId,
+            userId: entry.ownerId,
+            entry,
+            wasFailed: entry.status === "failed",
+            attemptNumber: entry.attempts + 1,
+          });
+          useOutboxStore.getState().patchAnalytics(entry.clientMessageId, {
+            confirmed: true,
+            recovered: entry.analytics.recovered || entry.status === "failed",
+          });
+          useOutboxStore.getState().remove(entry.clientMessageId);
+        }
       }
       upsertLive(message);
     },
@@ -114,6 +153,7 @@ export function useConversationScreenLogic(conversationId: string) {
   const { send, retry, sendImage, discard, outboxMessages } =
     useMessageDelivery({
       conversationId,
+      conversationType: conversation?.type,
       onConfirmed: upsertLive,
     });
 
@@ -260,14 +300,65 @@ export function useConversationScreenLogic(conversationId: string) {
   }, [conversation]);
 
   const onRefresh = useCallback(() => {
+    if (isError || isRefetchError) {
+      track(
+        "history_retry_started",
+        { load_kind: data ? "refresh" : "initial" },
+        { userId: currentUserId },
+      );
+    }
     refetch();
-  }, [refetch]);
+  }, [refetch, isError, isRefetchError, data, currentUserId]);
 
   const onLoadMore = useCallback(() => {
+    if (isFetchNextPageError) {
+      track(
+        "history_retry_started",
+        { load_kind: "older_page" },
+        { userId: currentUserId },
+      );
+    }
     if (hasNextPage && !isFetchingNextPage) {
       fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+    isFetchNextPageError,
+    currentUserId,
+  ]);
+
+  // History failure is reported once per distinct error observation.
+  const lastHistoryErrorRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isError) {
+      lastHistoryErrorRef.current = null;
+      return;
+    }
+    const loadKind = !data
+      ? "initial"
+      : isFetchNextPageError
+        ? "older_page"
+        : isRefetchError
+          ? "refresh"
+          : "initial";
+    const signature = `${loadKind}:${getErrorMessage(error)}`;
+    if (lastHistoryErrorRef.current === signature) return;
+    lastHistoryErrorRef.current = signature;
+    track(
+      "history_load_failed",
+      { load_kind: loadKind, error_code: "HISTORY_LOAD_FAILED" },
+      { userId: currentUserId },
+    );
+  }, [
+    isError,
+    error,
+    data,
+    isFetchNextPageError,
+    isRefetchError,
+    currentUserId,
+  ]);
 
   return {
     conversation,

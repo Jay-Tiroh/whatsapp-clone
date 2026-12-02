@@ -15,6 +15,8 @@ module.exports = {
   ios: {
     icon: "./assets/expo.icon",
     bundleIdentifier: "com.yourcompany.chatme",
+    googleServicesFile:
+      process.env.GOOGLE_SERVICE_INFO_PLIST ?? "./GoogleService-Info.plist",
     infoPlist: {
       NSCameraUsageDescription:
         "Allow ChatMe to access your camera for video calls and taking photos.",
@@ -34,6 +36,8 @@ module.exports = {
   },
   android: {
     package: "com.yourcompany.chatme",
+    googleServicesFile:
+      process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
     softwareKeyboardLayoutMode: "resize",
     adaptiveIcon: {
       backgroundColor: "#0F261E",
@@ -59,6 +63,7 @@ module.exports = {
   },
   plugins: [
     "expo-router",
+    "@react-native-firebase/app",
     [
       "expo-splash-screen",
       {

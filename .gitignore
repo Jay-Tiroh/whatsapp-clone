@@ -39,6 +39,13 @@ yarn-error.*
 
 example
 
+# Firebase native config (per-environment; never commit)
+google-services.json
+GoogleService-Info.plist
+
+# project-local pnpm store
+.pnpm-store/
+
 # generated native folders
 /ios
 /android

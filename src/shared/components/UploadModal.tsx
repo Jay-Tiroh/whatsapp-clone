@@ -1,3 +1,4 @@
+import { track } from "@/core/analytics";
 import CameraCapture from "@/shared/components/CameraCapture";
 import ThemedText from "@/shared/components/ThemedText";
 import { logger } from "@/shared/utils/logger";
@@ -48,10 +49,26 @@ export default function UploadModal({
   const loadRecentPhotos = useCallback(async () => {
     try {
       let perm = mediaPermission;
+      let requested = false;
       if (!perm || perm.status !== "granted") {
+        requested = true;
         perm = await requestMediaPermission();
       }
       setPermissionDenied(!perm.granted);
+      if (requested) {
+        const privileges = (perm as { accessPrivileges?: string })
+          .accessPrivileges;
+        track("permission_result", {
+          permission_type: "photos",
+          result: perm.granted
+            ? privileges === "limited"
+              ? "limited"
+              : "granted"
+            : perm.canAskAgain
+              ? "denied"
+              : "blocked",
+        });
+      }
       if (!perm.granted) return;
 
       const { assets } = await MediaLibrary.getAssetsAsync({

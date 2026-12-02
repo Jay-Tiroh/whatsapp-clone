@@ -1,3 +1,4 @@
+import { once, track } from "@/core/analytics";
 import { useAuthStore } from "@/features/auth";
 import { GroupParticipant } from "@/features/chats/types/conversation.types";
 import { MessageStatus } from "@/features/conversation/utils/messageStatus";
@@ -78,6 +79,22 @@ export default function MessageBubble({
             contentFit="cover"
             transition={150}
             accessibilityLabel={sentByMe ? "Photo you sent" : "Photo"}
+            onLoad={() => {
+              if (once(`attachment_opened:${item.id}:${image.mediaId}`)) {
+                track("attachment_opened", {
+                  attachment_type: "image",
+                  entry_point: "message_bubble",
+                });
+              }
+            }}
+            onError={() => {
+              if (once(`attachment_open_failed:${item.id}:${image.mediaId}`)) {
+                track("attachment_open_failed", {
+                  attachment_type: "image",
+                  reason: "load_failed",
+                });
+              }
+            }}
           />
         )}
         {!!item.text && (

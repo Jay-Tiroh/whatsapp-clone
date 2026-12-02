@@ -4,7 +4,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
 
+import { once, track } from "@/core/analytics";
 import { useAccountId } from "@/core/lib/queryKeys";
 import { useDebouncedValue } from "@/shared/hooks/useDebouncedValue";
 
@@ -71,6 +73,11 @@ export const useGetMessages = (
 
 export const MESSAGE_SEARCH_DEBOUNCE_MS = 300;
 
+const countBucket = (n: number) =>
+  n === 0 ? "0" : n <= 5 ? "1-5" : n <= 20 ? "6-20" : "21+";
+const lengthBucket = (n: number) =>
+  n <= 3 ? "3" : n <= 10 ? "4-10" : n <= 30 ? "11-30" : "31+";
+
 export const useSearchMessages = (
   conversationId: string,
   q: string,
@@ -119,6 +126,29 @@ export const useSearchMessages = (
     },
   });
 
+  useEffect(() => {
+    if (!query.isSuccess || !validation.isValid) return;
+    if (!once(`search_completed:${conversationId}:${validation.query}`)) return;
+    const resultCount =
+      query.data?.pages.reduce((sum, page) => sum + page.items.length, 0) ?? 0;
+    track(
+      "search_completed",
+      {
+        search_scope: "conversation",
+        result_count_bucket: countBucket(resultCount),
+        query_length_bucket: lengthBucket(validation.query.length),
+      },
+      { userId: accountId },
+    );
+  }, [
+    query.isSuccess,
+    query.data,
+    validation.isValid,
+    validation.query,
+    conversationId,
+    accountId,
+  ]);
+
   return {
     ...query,
     /** Debounced, trimmed query that is actually sent to the API. */
@@ -140,12 +170,18 @@ export const useGetMessage = (conversationId: string, messageId: string) => {
 
 export const useDeleteMessage = (conversationId: string) => {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
 
   return useMutation({
     mutationFn: (messageId: string) =>
       messageApi.delete(conversationId, messageId),
 
     onSuccess: () => {
+      track(
+        "message_action_completed",
+        { action: "delete" },
+        { userId: accountId },
+      );
       queryClient.invalidateQueries({
         queryKey: ["messages", conversationId],
       });
@@ -155,6 +191,7 @@ export const useDeleteMessage = (conversationId: string) => {
 
 export const useEditMessage = (conversationId: string) => {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
 
   return useMutation({
     mutationFn: ({
@@ -166,6 +203,11 @@ export const useEditMessage = (conversationId: string) => {
     }) => messageApi.edit(conversationId, messageId, payload),
 
     onSuccess: (updatedMessage) => {
+      track(
+        "message_action_completed",
+        { action: "edit" },
+        { userId: accountId },
+      );
       queryClient.invalidateQueries({
         queryKey: ["messages", conversationId],
       });
@@ -178,6 +220,7 @@ export const useEditMessage = (conversationId: string) => {
 
 export const useReactToMessage = (conversationId: string) => {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
 
   return useMutation({
     mutationFn: ({
@@ -189,6 +232,11 @@ export const useReactToMessage = (conversationId: string) => {
     }) => messageApi.react(conversationId, messageId, payload),
 
     onSuccess: () => {
+      track(
+        "message_action_completed",
+        { action: "reaction_set" },
+        { userId: accountId },
+      );
       queryClient.invalidateQueries({
         queryKey: ["messages", conversationId],
       });
@@ -198,12 +246,18 @@ export const useReactToMessage = (conversationId: string) => {
 
 export const useUnreactToMessage = (conversationId: string) => {
   const queryClient = useQueryClient();
+  const accountId = useAccountId();
 
   return useMutation({
     mutationFn: (messageId: string) =>
       messageApi.unreact(conversationId, messageId),
 
     onSuccess: () => {
+      track(
+        "message_action_completed",
+        { action: "reaction_removed" },
+        { userId: accountId },
+      );
       queryClient.invalidateQueries({
         queryKey: ["messages", conversationId],
       });
