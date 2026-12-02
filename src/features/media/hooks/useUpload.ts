@@ -1,7 +1,8 @@
+import { getSessionGeneration } from "@/core/lib/sessionGeneration";
 import { isMediaUploadExpired } from "@/shared/utils/errors";
 import * as Crypto from "expo-crypto";
 import * as FileSystem from "expo-file-system/legacy";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { mediaApi } from "../api/media.api";
 import type {
   CreateMediaUploadDto,
@@ -44,6 +45,29 @@ export function useUpload(options: UseUploadOptions = {}) {
 
   const taskRef = useRef<FileSystem.UploadTask | null>(null);
   const cancelledRef = useRef(false);
+  const mountedRef = useRef(true);
+  // Session generation captured at the user action that started this upload.
+  const generationRef = useRef<number | null>(null);
+
+  // An upload must not keep running (or resolve into state) after the screen
+  // unmounts or the signed-in account changes.
+  const isStale = useCallback(
+    () =>
+      cancelledRef.current ||
+      !mountedRef.current ||
+      (generationRef.current !== null &&
+        generationRef.current !== getSessionGeneration()),
+    [],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelledRef.current = true;
+      void taskRef.current?.cancelAsync().catch(() => {});
+    };
+  }, []);
 
   const reset = useCallback(() => {
     setStatus("idle");
@@ -70,7 +94,7 @@ export function useUpload(options: UseUploadOptions = {}) {
     async <T>(fn: () => Promise<T>, maxAttempts: number): Promise<T> => {
       let lastError: unknown;
       for (let attempt = 0; attempt <= maxAttempts; attempt++) {
-        if (cancelledRef.current) throw new Error("Upload cancelled");
+        if (isStale()) throw new Error("Upload cancelled");
         try {
           return await fn();
         } catch (err) {
@@ -86,7 +110,7 @@ export function useUpload(options: UseUploadOptions = {}) {
         ? lastError
         : new Error("Request failed");
     },
-    [],
+    [isStale],
   );
 
   const upload = useCallback(
@@ -98,6 +122,7 @@ export function useUpload(options: UseUploadOptions = {}) {
     }: UploadParams): Promise<MediaAssetResponseDto> => {
       reset();
       cancelledRef.current = false;
+      generationRef.current = getSessionGeneration();
 
       try {
         // 1. Gather file metadata
@@ -134,7 +159,7 @@ export function useUpload(options: UseUploadOptions = {}) {
             throw error;
           }
         }
-        if (cancelledRef.current) throw new Error("Upload cancelled");
+        if (isStale()) throw new Error("Upload cancelled");
         if (!created) throw new Error("Upload authorization failed");
 
         const { media, upload: authorization } = created;
@@ -177,7 +202,7 @@ export function useUpload(options: UseUploadOptions = {}) {
           const result = await task.uploadAsync();
           taskRef.current = null;
 
-          if (cancelledRef.current) throw new Error("Upload cancelled");
+          if (isStale()) throw new Error("Upload cancelled");
           if (!result || result.status < 200 || result.status >= 300) {
             let message = `Cloudinary upload failed with status ${result?.status}`;
             try {
@@ -196,22 +221,22 @@ export function useUpload(options: UseUploadOptions = {}) {
           () => mediaApi.completeUpload(media.id),
           0,
         );
-        if (cancelledRef.current) throw new Error("Upload cancelled");
+        if (isStale()) throw new Error("Upload cancelled");
 
         let attempts = 0;
         while (
           finalAsset.status === "pending" &&
           attempts < maxCompleteRetries
         ) {
-          if (cancelledRef.current) throw new Error("Upload cancelled");
+          if (isStale()) throw new Error("Upload cancelled");
           await new Promise((r) => setTimeout(r, 1000 * 2 ** attempts));
-          if (cancelledRef.current) throw new Error("Upload cancelled");
+          if (isStale()) throw new Error("Upload cancelled");
           finalAsset = await mediaApi.completeUpload(media.id);
           attempts++;
         }
 
         // The user may have cancelled while the last completion was in flight.
-        if (cancelledRef.current) throw new Error("Upload cancelled");
+        if (isStale()) throw new Error("Upload cancelled");
 
         // A still-pending asset after retries is NOT success.
         if (finalAsset.status !== "ready") {
@@ -229,14 +254,14 @@ export function useUpload(options: UseUploadOptions = {}) {
       } catch (err) {
         const normalized =
           err instanceof Error ? err : new Error("Upload failed");
-        if (!cancelledRef.current) {
+        if (!isStale()) {
           setError(normalized);
           setStatus("error");
         }
         throw normalized;
       }
     },
-    [maxAuthRetries, maxCompleteRetries, reset, withRetry],
+    [isStale, maxAuthRetries, maxCompleteRetries, reset, withRetry],
   );
 
   return { upload, cancel, reset, status, progress, error, asset };

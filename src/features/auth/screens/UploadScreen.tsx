@@ -2,14 +2,20 @@ import UploadBgDark from "@/assets/images/upload-bg-dark.svg";
 import UploadBg from "@/assets/images/upload-bg.svg";
 import UploadIcon from "@/assets/images/upload-icon.svg";
 import UploadRect from "@/assets/images/upload-rect.svg";
+import { getSessionGeneration } from "@/core/lib/sessionGeneration";
+import { useAuthStore } from "@/features/auth";
+import { useUpload } from "@/features/media/hooks/useUpload";
+import { useSetAvatar } from "@/features/profile/hooks/useProfile";
 import ThemedButton from "@/shared/components/ThemedButton";
 import ThemedText from "@/shared/components/ThemedText";
 import UploadModal from "@/shared/components/UploadModal";
+import { getErrorMessage } from "@/shared/utils/errors";
 import Feather from "@expo/vector-icons/Feather";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { withUniwind } from "uniwind";
 
@@ -19,12 +25,76 @@ const StyledMaterialCommunityIcons = withUniwind(MaterialCommunityIcons);
 const StyledUploadIcon = withUniwind(UploadIcon);
 const StyledUploadBg = withUniwind(UploadBg);
 const StyledUploadBgDark = withUniwind(UploadBgDark);
+const StyledImage = withUniwind(Image);
 
 export default function UploadScreen() {
   const router = useRouter();
   const handleBack = () => router.back();
-  const pushToHome = () => router.push("/chats");
+  const user = useAuthStore((s) => s.user);
+  const updateUser = useAuthStore((s) => s.updateUser);
+
   const [modalVisible, setModalVisible] = useState(false);
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const { upload, status } = useUpload();
+  const { mutateAsync: setAvatar } = useSetAvatar();
+
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const uploading =
+    status === "preparing" ||
+    status === "requesting" ||
+    status === "uploading" ||
+    status === "completing";
+  const hasAvatar = Boolean(previewUri || user?.avatarUrl);
+  const canProceed = Boolean(user?.profileComplete) || hasAvatar;
+
+  const handleImageSelected = async (uri: string) => {
+    // Ownership is captured at the user action and re-checked before writing
+    // back into auth state (see R4: profile continuum must not cross sessions).
+    const generation = getSessionGeneration();
+    setError(null);
+    try {
+      const media = await upload({ uri, purpose: "profile_avatar" });
+      if (!isMountedRef.current || generation !== getSessionGeneration()) {
+        return;
+      }
+      const profile = await setAvatar(
+        { mediaId: media.id },
+        // Errors are handled below via the thrown rejection.
+      );
+      if (!isMountedRef.current || generation !== getSessionGeneration()) {
+        return;
+      }
+      setPreviewUri(profile.avatarUrl ?? uri);
+      updateUser({
+        avatarUrl: profile.avatarUrl,
+        profileComplete: profile.profileComplete,
+      });
+    } catch (err) {
+      if (!isMountedRef.current || generation !== getSessionGeneration())
+        return;
+      setError(
+        getErrorMessage(err, "Couldn't upload your photo. Please try again."),
+      );
+    }
+  };
+
+  const pushToHome = () => {
+    if (uploading) return;
+    if (!canProceed) {
+      setError("Add a profile photo to finish setting up your account.");
+      return;
+    }
+    router.push("/chats");
+  };
 
   return (
     <View className="p-safe-offset-6 gap-6 flex-1">
@@ -52,19 +122,24 @@ export default function UploadScreen() {
             <StyledUploadBgDark className="hidden dark:block" />
             <View className="absolute top-12 w-fit h-fit">
               <UploadRect />
-              <StyledUploadIcon className="absolute top-4 left-[57] -translate-x-1/2" />
-              <View className="justify-center items-center absolute top-6 left-[57] -translate-x-1/2 hidden">
-                <StyledMaterialCommunityIcons
-                  name="upload-outline"
-                  size={24}
-                  colorClassName="accent-primary-400"
+              {previewUri ? (
+                <StyledImage
+                  source={{ uri: previewUri }}
+                  className="absolute top-0 left-0 size-41 rounded-[100px]"
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
                 />
-                <ActivityIndicator
-                  className="absolute"
-                  colorClassName="accent-primary-400"
-                  size={58}
-                />
-              </View>
+              ) : (
+                <StyledUploadIcon className="absolute top-4 left-[57] -translate-x-1/2" />
+              )}
+              {uploading && (
+                <View className="absolute top-0 left-0 size-41 rounded-[100px] bg-black/20 justify-center items-center">
+                  <ActivityIndicator
+                    colorClassName="accent-primary-400"
+                    size={58}
+                  />
+                </View>
+              )}
             </View>
           </View>
 
@@ -90,19 +165,32 @@ export default function UploadScreen() {
         </Pressable>
         <ThemedText
           type="bodyLg"
-          color="muted"
+          color={error ? "danger" : "muted"}
           weight="medium"
-          className="mt-4 text-center max-w-46.5"
+          className="mt-4 text-center max-w-56"
         >
-          Wait a second, your photo is being uploaded.
+          {error
+            ? error
+            : uploading
+              ? "Wait a second, your photo is being uploaded."
+              : hasAvatar
+                ? "Looking good! Tap Next to continue."
+                : "Add a photo so your contacts can recognise you."}
         </ThemedText>
       </View>
       <View className="px-safe-offset-6 pb-4 ">
-        <ThemedButton label="Next" variant="primary" onPress={pushToHome} />
+        <ThemedButton
+          label="Next"
+          variant="primary"
+          onPress={pushToHome}
+          disabled={!canProceed}
+          isLoading={uploading}
+        />
       </View>
       <UploadModal
         modalVisible={modalVisible}
         setModalVisible={setModalVisible}
+        onImageSelected={handleImageSelected}
       />
     </View>
   );

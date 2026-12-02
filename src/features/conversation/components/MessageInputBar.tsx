@@ -10,6 +10,7 @@ import { EaseView } from "react-native-ease/uniwind";
 
 import EmojiPicker from "rn-emoji-keyboard";
 
+import { useDraftStore } from "@/features/conversation/store/draftStore";
 import type { PickedImage } from "@/features/media/utils/localMedia";
 import UploadModal from "@/shared/components/UploadModal";
 import { Alert, Keyboard } from "react-native";
@@ -21,6 +22,7 @@ const StyledFontAwesome = withUniwind(FontAwesome);
 const StyledEntypo = withUniwind(Entypo);
 
 type Props = {
+  conversationId?: string;
   onSend: (text: string) => void;
   onSendImage?: (image: PickedImage) => Promise<void> | void;
   onTypingStart?: () => void;
@@ -30,12 +32,21 @@ type Props = {
 const TYPING_TIMEOUT = 1500;
 
 export default function MessageInputBar({
+  conversationId,
   onSend,
   onTypingStart,
   onTypingStop,
   onSendImage,
 }: Props) {
   const [value, setValue] = useState("");
+  const setDraft = useDraftStore((s) => s.setDraft);
+  const clearDraft = useDraftStore((s) => s.clearDraft);
+
+  // Restore the persisted draft when the room changes, and persist edits.
+  useEffect(() => {
+    if (!conversationId) return;
+    setValue(useDraftStore.getState().drafts[conversationId] ?? "");
+  }, [conversationId]);
 
   const [isPickerOpen, setIsPickerOpen] = useState(false);
 
@@ -101,6 +112,7 @@ export default function MessageInputBar({
 
   const handleChangeText = (text: string) => {
     setValue(text);
+    if (conversationId) setDraft(conversationId, text);
 
     if (!text.trim()) {
       stopTyping();
@@ -122,6 +134,7 @@ export default function MessageInputBar({
     onSend(trimmed);
 
     setValue("");
+    if (conversationId) clearDraft(conversationId);
   };
 
   const handleMicPress = () => {
@@ -132,6 +145,7 @@ export default function MessageInputBar({
     setValue((previous) => {
       const next = previous + emoji;
 
+      if (conversationId) setDraft(conversationId, next);
       if (next.trim()) {
         startTyping();
       }

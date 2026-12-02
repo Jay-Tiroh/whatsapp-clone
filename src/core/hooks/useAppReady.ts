@@ -1,5 +1,6 @@
 // hooks/useAppReady.ts
 import { api } from "@/core/lib/api";
+import { teardownSession } from "@/core/lib/session";
 import { tokenStorage } from "@/core/lib/tokenStorage";
 import { useAuthStore } from "@/features/auth";
 import { getAuthDestination } from "@/features/auth/utils/getAuthDestination";
@@ -49,7 +50,9 @@ export const useAppReady = () => {
         // errors, and 5xxs are transient — keep the existing session and let the user
         // retry, rather than logging them out.
         if (status === 401 || status === 400) {
-          if (mounted) useAuthStore.getState().clearSession();
+          // Route through the shared teardown so the QueryClient/persisted cache
+          // are cleared with the session, not just the auth store.
+          if (mounted) teardownSession();
         }
       } finally {
         if (mounted) setIsValidated(true);

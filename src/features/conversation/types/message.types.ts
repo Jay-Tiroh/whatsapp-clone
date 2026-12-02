@@ -146,6 +146,8 @@ export type AckResponse<T = unknown> =
 export type Options = {
   conversationId: string;
   onMessageCreated?: (message: MessageDto) => void;
+  /** Edits, deletions and reaction changes arrive as full message snapshots. */
+  onMessageUpdated?: (message: MessageDto) => void;
   onReceiptDelivered?: (receipt: ReceiptPayload) => void;
   onReceiptRead?: (receipt: ReceiptPayload) => void;
   onPresenceChanged?: (presence: PresencePayload) => void;

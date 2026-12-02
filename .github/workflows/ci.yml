@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, test, lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable corepack (pinned pnpm)
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Export Android bundle
+        env:
+          EXPO_PUBLIC_API_URL: https://example.invalid
+          EXPO_PUBLIC_SOCKET_URL: https://example.invalid
+        run: pnpm export:android
+
+      - name: Export iOS bundle
+        env:
+          EXPO_PUBLIC_API_URL: https://example.invalid
+          EXPO_PUBLIC_SOCKET_URL: https://example.invalid
+        run: pnpm export:ios

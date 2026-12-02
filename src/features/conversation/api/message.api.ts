@@ -86,10 +86,11 @@ export const messageApi = {
   search: async (
     conversationId: string,
     params: MessageListQueryPayload & { q: string },
+    signal?: AbortSignal,
   ): Promise<PaginatedMessages> => {
     const { data } = await api.get<MessageListResponseDto>(
       `/v1/conversations/${conversationId}/messages/search`,
-      { params },
+      { params, signal },
     );
     return mapPaginatedMessages(data);
   },

@@ -30,8 +30,8 @@ export const messageListQuerySchema = z.object({
   cursor: z.string().optional(),
 });
 
-export const MESSAGE_SEARCH_MIN_LENGTH = 2;
-export const MESSAGE_SEARCH_MAX_LENGTH = 100;
+export const MESSAGE_SEARCH_MIN_LENGTH = 3;
+export const MESSAGE_SEARCH_MAX_LENGTH = 80;
 
 // One source of truth for message-search input rules, shared by the query hook
 // and the search UI.

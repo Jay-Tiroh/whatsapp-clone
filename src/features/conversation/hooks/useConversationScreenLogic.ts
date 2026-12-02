@@ -36,7 +36,13 @@ export function useConversationScreenLogic(conversationId: string) {
     isFetchingNextPage,
   } = useGetMessages(conversationId);
 
-  const { data: conversation } = useGetConversationById(conversationId);
+  const {
+    data: conversation,
+    isLoading: isConversationLoading,
+    isError: isConversationError,
+    error: conversationError,
+    refetch: refetchConversation,
+  } = useGetConversationById(conversationId);
   const { mutate: markRead } = useMarkConversationRead();
   const { mutate: markDelivered } = useMarkReceiptDelivered(conversationId);
   const { mutate: markReceiptRead } = useMarkReceiptRead(conversationId);
@@ -111,6 +117,15 @@ export function useConversationScreenLogic(conversationId: string) {
       onConfirmed: upsertLive,
     });
 
+  const handleMessageUpdated = useCallback(
+    (dto: MessageDto) => {
+      // Edits/deletes/reactions are full snapshots. upsertLive keeps the newest
+      // version, so an out-of-order snapshot cannot roll a message backwards.
+      upsertLive(mapMessage(dto));
+    },
+    [upsertLive],
+  );
+
   const handleTypingStarted = useCallback(
     (typing: TypingPayload) => {
       if (typing.userId === currentUserId) return;
@@ -130,6 +145,7 @@ export function useConversationScreenLogic(conversationId: string) {
   const { startTyping, stopTyping } = useRealtimeMessaging({
     conversationId,
     onMessageCreated: handleNewMessage,
+    onMessageUpdated: handleMessageUpdated,
     onReceiptDelivered: handleReceiptDelivered,
     onReceiptRead: handleReceiptRead,
     onTypingStarted: handleTypingStarted,
@@ -255,6 +271,10 @@ export function useConversationScreenLogic(conversationId: string) {
 
   return {
     conversation,
+    isConversationLoading,
+    isConversationError,
+    conversationError,
+    refetchConversation,
     messages,
     isOtherUserOnline,
     isOtherUserTyping,

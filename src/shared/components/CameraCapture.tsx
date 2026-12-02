@@ -1,3 +1,4 @@
+import { shouldRequestCameraPermission } from "@/shared/utils/cameraPermission";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { CameraType, CameraView, useCameraPermissions } from "expo-camera";
 import { useEffect, useRef, useState } from "react";
@@ -25,12 +26,7 @@ export default function CameraCapture({
     visible && permission && !permission.granted && !permission.canAskAgain;
 
   useEffect(() => {
-    if (
-      visible &&
-      permission &&
-      !permission.granted &&
-      permission.canAskAgain
-    ) {
+    if (shouldRequestCameraPermission(visible, permission)) {
       void requestPermission();
     }
   }, [visible, permission, requestPermission]);
@@ -47,10 +43,6 @@ export default function CameraCapture({
       capturingRef.current = false;
     }
   };
-
-  if (visible && !permission?.granted) {
-    requestPermission();
-  }
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>

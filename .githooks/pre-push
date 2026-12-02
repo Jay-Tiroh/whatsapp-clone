@@ -1,0 +1,12 @@
+#!/bin/sh
+# Blocks a push when typecheck/tests fail.
+# Enable once per clone:  git config core.hooksPath .githooks
+set -eu
+
+echo "[pre-push] typecheck"
+pnpm typecheck
+
+echo "[pre-push] unit tests"
+pnpm test
+
+echo "[pre-push] ok"

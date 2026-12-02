@@ -21,6 +21,7 @@ import type {
 export function useRealtimeMessaging({
   conversationId,
   onMessageCreated,
+  onMessageUpdated,
   onReceiptDelivered,
   onReceiptRead,
   onPresenceChanged,
@@ -33,6 +34,7 @@ export function useRealtimeMessaging({
 
   const handlers = useRef({
     onMessageCreated,
+    onMessageUpdated,
     onReceiptDelivered,
     onReceiptRead,
     onPresenceChanged,
@@ -43,6 +45,7 @@ export function useRealtimeMessaging({
   useEffect(() => {
     handlers.current = {
       onMessageCreated,
+      onMessageUpdated,
       onReceiptDelivered,
       onReceiptRead,
       onPresenceChanged,
@@ -51,6 +54,7 @@ export function useRealtimeMessaging({
     };
   }, [
     onMessageCreated,
+    onMessageUpdated,
     onReceiptDelivered,
     onReceiptRead,
     onPresenceChanged,
@@ -71,6 +75,11 @@ export function useRealtimeMessaging({
     const onMessageCreatedEvent = (message: MessageDto) => {
       if (message.conversationId !== conversationId) return;
       handlers.current.onMessageCreated?.(message);
+    };
+
+    const onMessageUpdatedEvent = (message: MessageDto) => {
+      if (message.conversationId !== conversationId) return;
+      handlers.current.onMessageUpdated?.(message);
     };
 
     const onReceiptDeliveredEvent = (receipt: ReceiptPayload) => {
@@ -106,6 +115,8 @@ export function useRealtimeMessaging({
     };
 
     socket.on("message.created", onMessageCreatedEvent);
+    socket.on("message.updated", onMessageUpdatedEvent);
+    socket.on("message.deleted", onMessageUpdatedEvent);
     socket.on("receipt.delivered", onReceiptDeliveredEvent);
     socket.on("receipt.read", onReceiptReadEvent);
     socket.on("presence.changed", onPresenceChangedEvent);
@@ -127,6 +138,8 @@ export function useRealtimeMessaging({
 
     return () => {
       socket.off("message.created", onMessageCreatedEvent);
+      socket.off("message.updated", onMessageUpdatedEvent);
+      socket.off("message.deleted", onMessageUpdatedEvent);
       socket.off("receipt.delivered", onReceiptDeliveredEvent);
       socket.off("receipt.read", onReceiptReadEvent);
       socket.off("presence.changed", onPresenceChangedEvent);

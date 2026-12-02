@@ -53,10 +53,17 @@ export default function ChatHeader({
   isTyping = false,
 }: ChatHeaderProps) {
   const router = useRouter();
-  const handleGoBack = () => (goBack ? goBack() : router.back());
+  const canAct = Boolean(conversation?.id);
+  const handleGoBack = () => {
+    if (goBack) return goBack();
+    // Cold-start deep link has nothing to go back to; land on the chat list.
+    if (router.canGoBack()) router.back();
+    else router.replace("/chats");
+  };
 
   const goToProfile = () => {
-    router.push(`/chats/${conversation?.id}/profile`);
+    if (!conversation?.id) return;
+    router.push(`/chats/${conversation.id}/profile`);
   };
 
   const goToSearch = () => {
@@ -93,6 +100,11 @@ export default function ChatHeader({
           </Pressable>
           <Pressable
             onPress={goToProfile}
+            disabled={!canAct}
+            accessibilityState={{ disabled: !canAct }}
+            accessibilityLabel={
+              canAct ? "Open conversation profile" : "Conversation unavailable"
+            }
             className="flex-row gap-4 items-center flex-1"
           >
             <View className="relative">
@@ -129,6 +141,8 @@ export default function ChatHeader({
             <Pressable
               className="active:opacity-70"
               onPress={goToSearch}
+              disabled={!canAct}
+              accessibilityState={{ disabled: !canAct }}
               accessibilityRole="button"
               accessibilityLabel="Search messages"
             >

@@ -1,8 +1,11 @@
 import Bg from "@/assets/images/bg.svg";
 import { useConversationScreenLogic } from "@/features/conversation/hooks/useConversationScreenLogic";
 import ChatLayoutWrapper from "@/shared/components/ChatLayoutWrapper";
-import { useLocalSearchParams } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import ThemedButton from "@/shared/components/ThemedButton";
+import ThemedText from "@/shared/components/ThemedText";
+import { getErrorMessage } from "@/shared/utils/errors";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
 
 import ChatHeader from "../components/ChatHeader";
@@ -15,9 +18,14 @@ export default function ConversationScreen() {
   const { conversationId } = useLocalSearchParams<{
     conversationId: string;
   }>();
+  const router = useRouter();
 
   const {
     conversation,
+    isConversationLoading,
+    isConversationError,
+    conversationError,
+    refetchConversation,
     messages,
     isOtherUserOnline,
     isOtherUserTyping,
@@ -35,6 +43,51 @@ export default function ConversationScreen() {
     isFetchingNextPage,
   } = useConversationScreenLogic(conversationId);
 
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/chats");
+  };
+
+  // Do not let a loading/forbidden/missing conversation masquerade as a chat:
+  // surface a recoverable state before enabling room actions.
+  if (!conversation) {
+    return (
+      <View className="flex-1 items-center justify-center bg-background px-8 gap-4">
+        {isConversationLoading ? (
+          <>
+            <ActivityIndicator size="large" />
+            <ThemedText color="muted">Loading conversation…</ThemedText>
+          </>
+        ) : (
+          <>
+            <ThemedText type="bodyLg" weight="bold" className="text-center">
+              This conversation isn't available
+            </ThemedText>
+            <ThemedText color="muted" type="bodySm" className="text-center">
+              {isConversationError
+                ? getErrorMessage(
+                    conversationError,
+                    "Unable to open this chat.",
+                  )
+                : "You may not have access to this chat, or it may no longer exist."}
+            </ThemedText>
+            <View className="flex-row gap-3 mt-2">
+              <ThemedButton
+                label="Go back"
+                variant="secondary"
+                onPress={goBack}
+              />
+              <ThemedButton
+                label="Try again"
+                onPress={() => refetchConversation()}
+              />
+            </View>
+          </>
+        )}
+      </View>
+    );
+  }
+
   return (
     <View
       className="flex-1 items-center bg-transparent relative w-full"
@@ -50,6 +103,7 @@ export default function ConversationScreen() {
         bottomInputClassName="bg-transparent"
         bottomInput={
           <MessageInputBar
+            conversationId={conversationId}
             onSend={handleSend}
             onSendImage={sendImage}
             onTypingStart={startTyping}
@@ -79,7 +133,7 @@ export default function ConversationScreen() {
               onRetry={retrySend}
               onDiscard={discard}
               isGroupConversation={isGroupConversation}
-              conversation={conversation as any}
+              conversation={conversation}
             />
           </View>
         </View>

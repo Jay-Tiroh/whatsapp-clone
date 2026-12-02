@@ -35,9 +35,11 @@ export const discoveryApi = {
   },
   searchUsers: async (
     params: SearchUsersQueryPayload,
+    signal?: AbortSignal,
   ): Promise<{ items: DiscoveredUser[]; nextCursor: string | null }> => {
     const { data } = await api.get<UserSearchResponseDto>("/v1/users/search", {
       params,
+      signal,
     });
     return {
       items: data.items.map(mapDiscoveredUser),

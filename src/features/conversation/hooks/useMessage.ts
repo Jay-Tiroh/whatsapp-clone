@@ -94,12 +94,16 @@ export const useSearchMessages = (
       params,
     ],
 
-    queryFn: ({ pageParam }) =>
-      messageApi.search(conversationId, {
-        ...params,
-        q: validation.query,
-        cursor: pageParam as string | undefined,
-      }),
+    queryFn: ({ pageParam, signal }) =>
+      messageApi.search(
+        conversationId,
+        {
+          ...params,
+          q: validation.query,
+          cursor: pageParam as string | undefined,
+        },
+        signal,
+      ),
 
     enabled: Boolean(conversationId) && validation.isValid,
 

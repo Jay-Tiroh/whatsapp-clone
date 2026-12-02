@@ -102,6 +102,10 @@ export function useMessageDelivery({ conversationId, onConfirmed }: Options) {
                 originalFilename: current.localFile,
                 stage: current.stage,
                 mediaId: current.mediaId,
+                // The upload belongs to the session that started this dispatch.
+                // If the account changes while authorization/completion is in
+                // flight, the runner aborts at its next await boundary.
+                sessionGeneration: generation,
                 onMediaCreated: (mediaId) => patch({ mediaId }),
                 onUploaded: () => patch({ stage: "uploaded" }),
               });
@@ -210,10 +214,22 @@ export function useMessageDelivery({ conversationId, onConfirmed }: Options) {
     async (picked: PickedImage, caption = "") => {
       if (!ownerId) return;
 
+      // Capture ownership at the user action. The local copy is prepared
+      // asynchronously, so the session may change (logout, or logout/login as
+      // the same account) before it lands. Never enqueue into a new session.
+      const generation = getSessionGeneration();
+
       const clientMessageId = Crypto.randomUUID();
       const clientUploadId = Crypto.randomUUID();
 
       const local = await persistLocalCopy(picked.uri, clientUploadId);
+      if (
+        generation !== getSessionGeneration() ||
+        useAuthStore.getState().user?.id !== ownerId
+      ) {
+        deleteLocalCopy(local.file);
+        return;
+      }
       if (local.sizeBytes > MAX_IMAGE_BYTES) {
         deleteLocalCopy(local.file);
         throw new Error("That image is too large to send");

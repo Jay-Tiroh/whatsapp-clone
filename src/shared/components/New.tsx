@@ -7,6 +7,7 @@ import ThemedTextInput from "@/shared/components/ThemedTextInput";
 import { logger } from "@/shared/utils/logger";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { withUniwind } from "uniwind";
 
@@ -16,9 +17,19 @@ const StyledScrollView = withUniwind(ScrollView);
 type Category = "folder" | "group";
 export default function New({ category }: { category: Category }) {
   const openSheet = useSheetStore((state) => state.openSheet);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
   const handleNext = () => {
+    // Group creation needs a name; keep the entered values through step 2.
+    if (category === "group" && !name.trim()) {
+      setError("Enter a group name to continue");
+      return;
+    }
+    setError(null);
     logger.log(`Opening ${category} Sheet`);
-    openSheet(<AddParticipants />, {
+    openSheet(<AddParticipants groupName={name} description={description} />, {
       detents: [0.9],
     });
   };
@@ -63,10 +74,18 @@ export default function New({ category }: { category: Category }) {
             <ThemedTextInput
               label={category === "folder" ? "Folder Name" : "Group Name"}
               placeholder="Type name.."
+              value={name}
+              onChangeText={(text) => {
+                setName(text);
+                if (error && text.trim()) setError(null);
+              }}
+              error={error ?? undefined}
             />
             <ThemedTextInput
               label="Description (Optional)"
               placeholder="Type description..."
+              value={description}
+              onChangeText={setDescription}
             />
           </View>
         </View>

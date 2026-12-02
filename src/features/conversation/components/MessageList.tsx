@@ -21,7 +21,7 @@ type Props = {
   onRetry: (clientMessageId: string) => void;
   onDiscard: (clientMessageId: string) => void;
   isGroupConversation?: boolean;
-  conversation: Conversation;
+  conversation?: Conversation;
 };
 
 export default function MessageList({
@@ -41,17 +41,18 @@ export default function MessageList({
   const participants =
     conversation?.type === "group" ? conversation?.participants : [];
 
+  // Loading/error must not be indistinguishable from a genuinely empty chat.
+  if (!conversation) {
+    return (
+      <ThemedText className="text-center text-neutral-500">
+        Loading conversation…
+      </ThemedText>
+    );
+  }
   if (messages.length === 0) {
     return (
       <ThemedText className="text-center text-neutral-500">
         No messages yet
-      </ThemedText>
-    );
-  }
-  if (!conversation) {
-    return (
-      <ThemedText className="text-center text-neutral-500">
-        Loading...
       </ThemedText>
     );
   }

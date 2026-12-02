@@ -1,5 +1,8 @@
 import { useAccountId } from "@/core/lib/queryKeys";
-import { getSessionGeneration } from "@/core/lib/sessionGeneration";
+import {
+  assertSessionCurrent,
+  getSessionGeneration,
+} from "@/core/lib/sessionGeneration";
 import {
   useInfiniteQuery,
   useMutation,
@@ -9,7 +12,6 @@ import {
 import { conversationApi } from "../api/conversation.api";
 import type {
   AddGroupMembersDto,
-  Conversation,
   CreateDirectConversationDto,
   CreateGroupConversationDto,
   MuteConversationDto,
@@ -19,6 +21,12 @@ import type {
   UpdateGroupConversationDto,
   UpdateGroupMemberRoleDto,
 } from "../types/conversation.types";
+import {
+  applySettingsPatch,
+  findConversationSettings,
+  revertSettingsPatch,
+  type ConversationSettings,
+} from "../utils/conversationCache";
 
 export const useCreateDirectConversation = () => {
   const queryClient = useQueryClient();
@@ -250,45 +258,6 @@ export const useFavoriteConversation = () =>
 export const useUnfavoriteConversation = () =>
   useConversationAction((id: string) => conversationApi.unfavorite(id));
 
-type ConversationSettings = Conversation["settings"];
-
-function patchConversation(
-  old: unknown,
-  id: string,
-  patch: Partial<ConversationSettings>,
-): unknown {
-  if (!old || typeof old !== "object") return old;
-
-  const patchOne = (c: Conversation): Conversation =>
-    c.id === id ? { ...c, settings: { ...c.settings, ...patch } } : c;
-
-  if (Array.isArray(old)) return old.map(patchOne);
-
-  // Infinite list: { pages: [{ items, pageInfo }], pageParams }
-  if ("pages" in old && Array.isArray(old.pages)) {
-    return {
-      ...old,
-      pages: old.pages.map((page: { items?: Conversation[] }) =>
-        page && Array.isArray(page.items)
-          ? { ...page, items: page.items.map(patchOne) }
-          : page,
-      ),
-    };
-  }
-
-  // Single page: { items, pageInfo }
-  if ("items" in old && Array.isArray(old.items)) {
-    return { ...old, items: old.items.map(patchOne) };
-  }
-
-  // Single conversation (the detail query)
-  if ("id" in old && "settings" in old) {
-    return patchOne(old as Conversation);
-  }
-
-  return old;
-}
-
 function useOptimisticSetting<TVars>(
   mutationFn: (vars: TVars) => Promise<unknown>,
   getId: (vars: TVars) => string,
@@ -302,23 +271,37 @@ function useOptimisticSetting<TVars>(
       // Remember which session/account this mutation belongs to. A snapshot from
       // account A must never be restored after B has signed in.
       const generation = getSessionGeneration();
+      const id = getId(vars);
 
       await queryClient.cancelQueries({ queryKey: ["conversations"] });
-      const previous = queryClient.getQueriesData({
-        queryKey: ["conversations"],
-      });
 
-      queryClient.setQueriesData({ queryKey: ["conversations"] }, (old) =>
-        patchConversation(old, getId(vars), patch),
+      // Query cancellation is asynchronous. The session may have changed while we
+      // waited, so validate *before* any optimistic write or request dispatch.
+      assertSessionCurrent(generation);
+
+      const previousSettings = findConversationSettings(
+        queryClient.getQueriesData({ queryKey: ["conversations"] }),
+        id,
       );
 
-      return { previous, generation };
+      queryClient.setQueriesData({ queryKey: ["conversations"] }, (old) =>
+        applySettingsPatch(old, id, patch),
+      );
+
+      return { id, patch, previousSettings, generation };
     },
     onError: (_err, _vars, ctx) => {
       if (!ctx || ctx.generation !== getSessionGeneration()) return;
-      ctx.previous.forEach(([key, data]) => {
-        queryClient.setQueryData(key, data);
-      });
+      if (!ctx.previousSettings) return;
+
+      const previous = ctx.previousSettings;
+
+      // Roll back only the fields THIS operation changed, and only while they
+      // still hold our optimistic value. A later confirmed update to another
+      // field (or another conversation) is left intact, as is pagination.
+      queryClient.setQueriesData({ queryKey: ["conversations"] }, (old) =>
+        revertSettingsPatch(old, ctx.id, ctx.patch, previous),
+      );
     },
     onSettled: (_data, _err, _vars, ctx) => {
       if (!ctx || ctx.generation !== getSessionGeneration()) return;
@@ -340,7 +323,6 @@ export const useUnpinConversation = () =>
     (id) => id,
     { pinned: false },
   );
-
 type MuteVars = { conversationId: string; payload: MuteConversationDto };
 
 export const useMuteConversation = () =>

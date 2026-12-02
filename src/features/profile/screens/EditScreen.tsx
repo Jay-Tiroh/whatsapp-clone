@@ -1,3 +1,4 @@
+import { getSessionGeneration } from "@/core/lib/sessionGeneration";
 import { useUpload } from "@/features/media/hooks/useUpload";
 import {
   useGetProfile,
@@ -23,7 +24,7 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { withUniwind } from "uniwind";
@@ -118,6 +119,13 @@ export default function EditScreen() {
   const [avatarUrl, setAvatarUrl] = useState(profile?.data?.avatarUrl || "");
   const [modalVisible, setModalVisible] = useState(false);
   const { upload, status } = useUpload();
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const uploading =
     status === "preparing" ||
     status === "requesting" ||
@@ -149,12 +157,24 @@ export default function EditScreen() {
   // Avatar is its own resource (PUT /v1/me/avatar) — save it as soon as
   // the upload finishes, rather than bundling it into the name-save.
   const handleImageSelected = async (localUri: string) => {
+    // Capture ownership at the user action, so a held upload cannot assign an
+    // avatar into a different session/screen after the fact.
+    const generation = getSessionGeneration();
     try {
       const media = await upload({ uri: localUri, purpose: "profile_avatar" });
+      if (!isMountedRef.current || generation !== getSessionGeneration()) {
+        return;
+      }
       setAvatar(
         { mediaId: media.id },
         {
           onSuccess: (data) => {
+            if (
+              !isMountedRef.current ||
+              generation !== getSessionGeneration()
+            ) {
+              return;
+            }
             setAvatarUrl(data.avatarUrl || "");
             showSuccessToast({
               title: "Avatar updated",
@@ -162,6 +182,12 @@ export default function EditScreen() {
             });
           },
           onError: (err) => {
+            if (
+              !isMountedRef.current ||
+              generation !== getSessionGeneration()
+            ) {
+              return;
+            }
             logger.warn("Avatar update failed", getErrorMessage(err));
             showWarningToast({
               title: "Avatar update failed",

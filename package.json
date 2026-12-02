@@ -95,6 +95,11 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"tests/**/*.test.ts\"",
+    "verify": "pnpm typecheck && pnpm test",
+    "export:android": "expo export --platform android --output-dir dist/android",
+    "export:ios": "expo export --platform ios --output-dir dist/ios",
     "gen:types": "openapi-typescript https://chateo-lhuw.onrender.com/v1/docs-yaml -o ./src/core/types/api.d.ts"
   },
   "private": true
